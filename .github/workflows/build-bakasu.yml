@@ -38,7 +38,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache curl flex git libelf-dev \
             libncurses5-dev libssl-dev lz4 python3 wget xz-utils zip \
-            clang llvm lld gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+            lld llvm gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Setup Proton Clang
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/toolchains"
+          git clone --depth 1 https://github.com/kdrag0n/proton-clang.git "$HOME/toolchains/proton-clang"
+          echo "$HOME/toolchains/proton-clang/bin" >> "$GITHUB_PATH"
 
       - name: Integrate BakaSU
         env:
@@ -93,6 +100,9 @@ jobs:
           enable CONFIG_KSU
           # Non-GKI 4.19: prefer manual hook if available
           enable CONFIG_KSU_MANUAL_HOOK
+          enable CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK
+          enable CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
+          disable CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK
           disable CONFIG_KSU_TRACEPOINT_HOOK
           disable CONFIG_KSU_KPROBES_HOOK
           disable CONFIG_KSU_DEBUG
@@ -110,15 +120,20 @@ jobs:
           set -euo pipefail
           export KBUILD_BUILD_USER="github-actions"
           export KBUILD_BUILD_HOST="github.com"
+          export PATH="$HOME/toolchains/proton-clang/bin:$PATH"
           OUT=out
 
           make -j"$(nproc --all)" O="$OUT" ARCH=arm64 \
             CC=clang \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            LD=ld.lld \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            LLVM=1 \
-            LLVM_IAS=1 \
             2>&1 | tee build.log
 
           echo "=== Build outputs ==="
