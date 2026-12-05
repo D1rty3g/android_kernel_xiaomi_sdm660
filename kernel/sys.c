@@ -625,6 +625,10 @@ SYSCALL_DEFINE1(setuid, uid_t, uid)
  */
 long __sys_setresuid(uid_t ruid, uid_t euid, uid_t suid)
 {
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	extern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);
+	ksu_handle_setresuid(ruid, euid, suid);
+#endif
 	struct user_namespace *ns = current_user_ns();
 	const struct cred *old;
 	struct cred *new;
@@ -690,10 +694,7 @@ error:
 
 SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)
 {
-#ifdef CONFIG_KSU_MANUAL_HOOK
-	extern int ksu_handle_setresuid(uid_t *ruid, uid_t *euid, uid_t *suid);
-	ksu_handle_setresuid(&ruid, &euid, &suid);
-#endif
+
 	return __sys_setresuid(ruid, euid, suid);
 }
 
