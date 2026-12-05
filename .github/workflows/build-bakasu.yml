@@ -1,4 +1,15 @@
-name: Build BakaSU Kernel (Mi Note 3 - jason)
+make O="$OUT" ARCH=arm64 olddefconfig
+
+echo "=== Verify ReSukiSU config ==="
+
+grep -E '^CONFIG_KSU_MANUAL_HOOK=|^CONFIG_KSU_MANUAL_HOOK_AUTO_' "$OUT/.config"
+
+grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' "$OUT/.config" || exit 1
+grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' "$OUT/.config" || exit 1
+grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y$' "$OUT/.config" || exit 1
+grep -q '^# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set$' "$OUT/.config" || exit 1
+
+echo "ReSukiSU config verified."name: Build BakaSU Kernel (Mi Note 3 - jason)
 
 on:
   workflow_dispatch:
@@ -110,8 +121,16 @@ jobs:
 
           make O="$OUT" ARCH=arm64 olddefconfig
 
-          echo "=== KSU config ==="
-          grep "CONFIG_KSU" "$OUT/.config" | grep -v "^#" || true
+          echo "=== Verify ReSukiSU config ==="
+
+          grep -E '^CONFIG_KSU_MANUAL_HOOK=|^CONFIG_KSU_MANUAL_HOOK_AUTO_' "$OUT/.config"
+
+          grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' "$OUT/.config" || exit 1
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' "$OUT/.config" || exit 1
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y$' "$OUT/.config" || exit 1
+          grep -q '^# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set$' "$OUT/.config" || exit 1
+
+echo "ReSukiSU config verified."
 
       - name: Build kernel (arm64)
         env:
