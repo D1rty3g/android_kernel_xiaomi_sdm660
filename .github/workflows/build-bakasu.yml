@@ -1,1 +1,218 @@
+name: Build BakaSU Kernel (Mi Note 3 - jason)
 
+on:
+  workflow_dispatch:
+    inputs:
+      bakasu_version:
+        description: "BakaSU version/tag (e.g. v4.2.0-rc3, latest 4.2.0 line)"
+        required: false
+        default: "v4.2.0-rc3"
+      defconfig:
+        description: "Base defconfig"
+        required: false
+        default: "vendor/sdm660-perf_defconfig"
+      config_fragments:
+        description: "Space-separated config fragments under arch/arm64/configs/"
+        required: false
+        default: "vendor/xiaomi/sdm660.config vendor/xiaomi/jason.config"
+  push:
+    branches: [ "lineage-22.2-4.19" ]
+    paths:
+      - ".github/workflows/build-bakasu.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: true
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex git libelf-dev \
+            libncurses5-dev libssl-dev lz4 python3 wget xz-utils zip \
+            lld llvm gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Setup Proton Clang
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/toolchains"
+          git clone --depth 1 https://github.com/kdrag0n/proton-clang.git "$HOME/toolchains/proton-clang"
+          echo "$HOME/toolchains/proton-clang/bin" >> "$GITHUB_PATH"
+
+      - name: Integrate BakaSU
+        env:
+          BAKASU_VERSION: ${{ github.event.inputs.bakasu_version || 'v4.2.0-rc3' }}
+        run: |
+          set -euo pipefail
+          echo "Integrating BakaSU ${BAKASU_VERSION}"
+          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s "${BAKASU_VERSION}"
+
+          echo "=== BakaSU tree ==="
+          ls -la KernelSU/kernel 2>/dev/null || true
+          echo "=== KSU Kconfig ==="
+          grep -n "config KSU" drivers/kernelsu/Kconfig | head -10 || true
+
+      - name: Configure kernel
+        env:
+          DEFCONFIG: ${{ github.event.inputs.defconfig || 'vendor/sdm660-perf_defconfig' }}
+          FRAGMENTS: ${{ github.event.inputs.config_fragments || 'vendor/xiaomi/sdm660.config vendor/xiaomi/jason.config' }}
+        run: |
+          set -euo pipefail
+          export ARCH=arm64
+          export SUBARCH=arm64
+          OUT=out
+          mkdir -p "$OUT"
+
+          make O="$OUT" ARCH=arm64 "$DEFCONFIG"
+
+          # Merge device fragments
+          if [ -n "${FRAGMENTS}" ]; then
+            FRAG_PATHS=""
+            for f in ${FRAGMENTS}; do
+              if [ -f "arch/arm64/configs/$f" ]; then
+                FRAG_PATHS="$FRAG_PATHS arch/arm64/configs/$f"
+              else
+                echo "Warning: fragment not found: arch/arm64/configs/$f"
+              fi
+            done
+            if [ -n "$FRAG_PATHS" ]; then
+              if [ -x scripts/kconfig/merge_config.sh ]; then
+                scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" $FRAG_PATHS
+              else
+                cat $FRAG_PATHS >> "$OUT/.config"
+              fi
+              make O="$OUT" ARCH=arm64 olddefconfig
+            fi
+          fi
+
+          CFG="$OUT/.config"
+          enable() { local k="$1"; if grep -q "^${k}=" "$CFG"; then sed -i "s/^${k}=.*/${k}=y/" "$CFG"; elif grep -q "^# ${k} is not set" "$CFG"; then sed -i "s/^# ${k} is not set/${k}=y/" "$CFG"; else echo "${k}=y" >> "$CFG"; fi; }
+          disable() { local k="$1"; if grep -q "^${k}=" "$CFG"; then sed -i "s/^${k}=.*/# ${k} is not set/" "$CFG"; fi; }
+
+          enable CONFIG_KSU
+          # Non-GKI 4.19: prefer manual hook if available
+          enable CONFIG_KSU_MANUAL_HOOK
+          enable CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK
+          enable CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
+          disable CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK
+          disable CONFIG_KSU_TRACEPOINT_HOOK
+          disable CONFIG_KSU_KPROBES_HOOK
+          disable CONFIG_KSU_DEBUG
+
+          make O="$OUT" ARCH=arm64 olddefconfig
+
+          echo "=== Verify ReSukiSU config ==="
+
+          grep -E '^CONFIG_KSU_MANUAL_HOOK=|^CONFIG_KSU_MANUAL_HOOK_AUTO_' "$OUT/.config"
+
+          grep -q '^CONFIG_KSU_MANUAL_HOOK=y$' "$OUT/.config" || exit 1
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK=y$' "$OUT/.config" || exit 1
+          grep -q '^CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y$' "$OUT/.config" || exit 1
+          grep -q '^# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set$' "$OUT/.config" || exit 1
+
+          echo "ReSukiSU config verified."
+
+      - name: Build kernel (arm64)
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+        run: |
+          set -euo pipefail
+          export KBUILD_BUILD_USER="github-actions"
+          export KBUILD_BUILD_HOST="github.com"
+          export PATH="$HOME/toolchains/proton-clang/bin:$PATH"
+          OUT=out
+
+          make -j"$(nproc --all)" O="$OUT" ARCH=arm64 \
+            CC=clang \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            LD=ld.lld \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            2>&1 | tee build.log
+
+          echo "=== Build outputs ==="
+          ls -lh "$OUT/arch/arm64/boot/" || true
+
+      - name: Package AnyKernel3 zip
+        run: |
+          set -euo pipefail
+          OUT="out"
+          IMAGE=""
+          for f in Image.gz-dtb Image.gz-dtb-dummy Image.gz Image; do
+            if [ -f "$OUT/arch/arm64/boot/$f" ]; then IMAGE="$OUT/arch/arm64/boot/$f"; break; fi
+          done
+          if [ -z "$IMAGE" ]; then
+            echo "No kernel image found!" >&2
+            ls -R "$OUT/arch/arm64/boot/" || true
+            exit 1
+          fi
+          echo "Using image: $IMAGE"
+
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/.github
+          cp "$IMAGE" AnyKernel3/"$(basename "$IMAGE")"
+          [ -f "$OUT/arch/arm64/boot/dtbo.img" ] && cp "$OUT/arch/arm64/boot/dtbo.img" AnyKernel3/dtbo.img || true
+
+          cat > AnyKernel3/anykernel.sh << 'AK'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+          properties() { '
+          kernel.string=BakaSU for Mi Note 3 (jason)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=jason
+          device.name2=Mi Note 3
+          supported.versions=
+          supported.patchlevels=
+          '; }
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+          . tools/ak3-core.sh;
+          dump_boot;
+          write_boot;
+          AK
+
+          cd AnyKernel3
+          ZIP_NAME="BakaSU-${{ github.event.inputs.bakasu_version || 'v4.2.0-rc3' }}-jason-$(date +%Y%m%d-%H%M).zip"
+          zip -r9 "../${ZIP_NAME}" ./*
+          cd ..
+          echo "ZIP_NAME=${ZIP_NAME}" >> "$GITHUB_ENV"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BakaSU-jason
+          path: |
+            BakaSU-*-jason-*.zip
+            out/arch/arm64/boot/Image*
+            out/arch/arm64/boot/dtbo.img
+            build.log
+          if-no-files-found: warn
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
