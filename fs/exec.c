@@ -2009,6 +2009,13 @@ SYSCALL_DEFINE5(execveat,
 {
 	int lookup_flags = (flags & AT_EMPTY_PATH) ? LOOKUP_EMPTY : 0;
 
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	extern int ksu_handle_execveat(int *fd, const char __user **filename,
+				       const char __user *const __user **argv,
+				       const char __user *const __user **envp, int *flags);
+	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+#endif
+
 	return do_execveat(fd,
 			   getname_flags(filename, lookup_flags, NULL),
 			   argv, envp, flags);
