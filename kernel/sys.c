@@ -51,6 +51,10 @@
 #include <linux/user_namespace.h>
 #include <linux/binfmts.h>
 
+#ifdef CONFIG_KSU_MANUAL_HOOK
+extern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);
+#endif
+
 #include <linux/sched.h>
 #include <linux/sched/autogroup.h>
 #include <linux/sched/loadavg.h>
@@ -632,7 +636,6 @@ long __sys_setresuid(uid_t ruid, uid_t euid, uid_t suid)
 	kuid_t kruid, keuid, ksuid;
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	extern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);
 	ksu_handle_setresuid(ruid, euid, suid);
 #endif
 

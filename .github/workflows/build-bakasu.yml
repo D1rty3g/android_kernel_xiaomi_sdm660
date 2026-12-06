@@ -19,6 +19,8 @@ on:
     branches: [ "lineage-22.2-4.19" ]
     paths:
       - ".github/workflows/build-bakasu.yml"
+      - "fs/open.c"
+      - "kernel/sys.c"
 
 jobs:
   build:
@@ -54,6 +56,8 @@ jobs:
         run: |
           set -euo pipefail
           echo "Integrating BakaSU ${BAKASU_VERSION}"
+          # The upstream setup script may pull a branch with divergent history.
+          git config --global pull.rebase false
           curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s "${BAKASU_VERSION}"
 
           echo "=== BakaSU tree ==="
