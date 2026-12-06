@@ -17,6 +17,10 @@
 #include <linux/syscore_ops.h>
 #include <linux/uaccess.h>
 
+#ifdef CONFIG_KSU_MANUAL_HOOK
+extern int ksu_handle_sys_reboot(int *cmd);
+#endif
+
 /*
  * this indicates whether you can reboot with ctrl-alt-del: the default is yes
  */
@@ -325,7 +329,6 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 		return -EINVAL;
 
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	extern int ksu_handle_sys_reboot(int *cmd);
 	ksu_handle_sys_reboot(&cmd);
 #endif
 
