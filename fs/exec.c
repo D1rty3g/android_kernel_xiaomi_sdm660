@@ -2001,6 +2001,12 @@ SYSCALL_DEFINE3(execve,
 	return do_execve(getname(filename), argv, envp);
 }
 
+#ifdef CONFIG_KSU_MANUAL_HOOK
+extern int ksu_handle_execveat(int *fd, const char __user **filename,
+			       const char __user *const __user **argv,
+			       const char __user *const __user **envp, int *flags);
+#endif
+
 SYSCALL_DEFINE5(execveat,
 		int, fd, const char __user *, filename,
 		const char __user *const __user *, argv,
@@ -2008,9 +2014,6 @@ SYSCALL_DEFINE5(execveat,
 		int, flags)
 {
 #ifdef CONFIG_KSU_MANUAL_HOOK
-	extern int ksu_handle_execveat(int *fd, const char __user **filename,
-				       const char __user *const __user **argv,
-				       const char __user *const __user **envp, int *flags);
 	ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 #endif
 	int lookup_flags = (flags & AT_EMPTY_PATH) ? LOOKUP_EMPTY : 0;
